@@ -959,6 +959,7 @@ namespace MainMenu {
 	};
 	static void calculateRogueliteTreeLayout(const std::vector<Roguelite::Node>&, int, int);
 	static void drawRogueliteConnections(const Widget&, const SDL_Rect);
+	static void drawRogueliteNodePlus(const Widget&, const SDL_Rect);
 	static Uint32 rogueliteNodeColor(const Roguelite::Node&, bool);
 	static std::string rogueliteSelectedNode;
 	static std::string rogueliteTreeMessage;
@@ -25013,7 +25014,7 @@ failed:
 			rogueliteTreeNodePositions.emplace(node.id, RogueliteTreeNodePosition{x, y});
 		}
 
-		constexpr double layoutFitFraction = 0.16;
+		constexpr double layoutFitFraction = 0.48;
 		const double layoutScaleX = width * layoutFitFraction
 			/ (maxExtentX * rogueliteTreeDefaultZoom);
 		const double layoutScaleY = height * layoutFitFraction
@@ -25075,6 +25076,8 @@ failed:
 			* Frame::virtualScreenX / xres;
 		const int mouseY = inputs.getMouse(graph.getOwner(), Inputs::Y)
 			* Frame::virtualScreenY / yres;
+		const auto* resetView = graph.findButton("tree_reset_view");
+		const bool cursorOverReset = resetView && rectContainsPoint(resetView->getAbsoluteSize(), mouseX, mouseY);
 		bool viewChanged = false;
 
 		if ( cursorOverGraph && !rogueliteTreeDragging )
@@ -25121,7 +25124,7 @@ failed:
 			rogueliteTreeZoomInputDirection = 0;
 		}
 
-		if ( leftMouseDown && !rogueliteTreeLeftMouseDown && cursorOverGraph )
+		if ( leftMouseDown && !rogueliteTreeLeftMouseDown && cursorOverGraph && !cursorOverReset )
 		{
 			rogueliteTreeDragCandidate = true;
 			rogueliteTreeLastMouseX = mouseX;
@@ -25360,8 +25363,12 @@ failed:
 			button->setOntop(true);
 			button->setBackground("*images/ui/Main Menus/Play/PlayerCreation/LobbySettings/Fill_Round_00.png");
 			button->setBorder(0);
-			button->setText(node.large ? "" : "+");
+			button->setText("");
 			button->setFont(bigfont_outline);
+			if ( !node.large )
+			{
+				button->setDrawCallback(drawRogueliteNodePlus);
+			}
 			button->setCallback(selectRogueliteNode);
 			button->setHighlightColor(makeColor(255, 255, 255, 255));
 			if ( node.large )
@@ -25395,10 +25402,17 @@ failed:
 				{
 					iconPath = "*#images/ui/CharSheet/HUD_CharSheet_ButtonMoney_00.png";
 				}
-				else if ( node.icon == "magic_resistance" || node.icon == "burning_resistance"
-					|| node.icon == "poison_resistance" )
+				else if ( node.icon == "magic_resistance" )
 				{
 					iconPath = "*#images/ui/CharSheet/HUD_CharSheet_RES_00.png";
+				}
+				else if ( node.icon == "burning_resistance" )
+				{
+					iconPath = "*#images/ui/HUD/statusfx/resist_fire.png";
+				}
+				else if ( node.icon == "poison_resistance" )
+				{
+					iconPath = "*#images/ui/HUD/statusfx/resist_poison.png";
 				}
 				else if ( node.icon == "weight_reduction" )
 				{
@@ -25448,6 +25462,7 @@ failed:
 
 		auto resetView = graph->addButton("tree_reset_view");
 		resetView->setSize(SDL_Rect{graphWidth - 92, 4, 84, 26});
+		resetView->setOntop(true);
 		resetView->setText("Reset view");
 		resetView->setFont(smallfont_outline);
 		resetView->setCallback(resetRogueliteTreeView);
@@ -25531,6 +25546,44 @@ failed:
 			rogueliteTreeMessage = "Not enough points or prerequisites are missing.";
 			soundError();
 		}
+	}
+
+	static void drawRogueliteNodePlus(const Widget& widget, const SDL_Rect rect)
+	{
+		if ( Frame::virtualScreenX <= 0 || Frame::virtualScreenY <= 0 )
+		{
+			return;
+		}
+		const double scaleX = static_cast<double>(xres) / Frame::virtualScreenX;
+		const double scaleY = static_cast<double>(yres) / Frame::virtualScreenY;
+		const auto* graph = static_cast<const Frame*>(widget.getParent());
+		if ( graph )
+		{
+			const SDL_Rect g = graph->getAbsoluteSize();
+			if ( rect.x < g.x || rect.y < g.y || rect.x + rect.w > g.x + g.w || rect.y + rect.h > g.y + g.h )
+			{
+				return;
+			}
+		}
+		const int cx = static_cast<int>(std::lround((rect.x + rect.w / 2.0) * scaleX));
+		const int cy = static_cast<int>(std::lround((rect.y + rect.h / 2.0) * scaleY));
+		const double nodePixels = rect.w * scaleX;
+		const int halfLen = std::max(3, static_cast<int>(std::lround(nodePixels * 0.2)));
+		int thickness = std::max(3, static_cast<int>(std::lround(nodePixels * 0.1)));
+		if ( thickness % 2 == 0 )
+		{
+			++thickness;
+		}
+		const int halfThick = thickness / 2;
+		const int outline = std::max(1, static_cast<int>(std::lround(nodePixels * 0.035)));
+		const auto drawPlus = [&](const int grow, const Uint32 color) {
+			SDL_Rect horizontal{ cx - halfLen - grow, cy - halfThick - grow, halfLen * 2 + 1 + grow * 2, thickness + grow * 2 };
+			SDL_Rect vertical{ cx - halfThick - grow, cy - halfLen - grow, thickness + grow * 2, halfLen * 2 + 1 + grow * 2 };
+			drawRect(&horizontal, color, 255);
+			drawRect(&vertical, color, 255);
+		};
+		drawPlus(outline, makeColorRGB(0, 0, 0));
+		drawPlus(0, makeColorRGB(255, 255, 255));
 	}
 
 	static void drawRogueliteConnections(const Widget& widget, const SDL_Rect)
@@ -25706,6 +25759,8 @@ failed:
 				static_cast<int>((centerY + hubRadius * std::sin(angle2)) * resolutionScaleY),
 				hubColor);
 		}
+		// drawLine disables blending, but subsequent GUI images require it.
+		GL_CHECK_ERR(glEnable(GL_BLEND));
 	}
 
 	static Uint32 rogueliteNodeColor(const Roguelite::Node& node, const bool unlocked)

@@ -1,7 +1,7 @@
 {
   "version": 1,
   "enabled": true,
-  "score_per_point": 35000,
+  "score_per_point": 8000,
   "nodes": [
     {
       "id": "strength_small_001",
